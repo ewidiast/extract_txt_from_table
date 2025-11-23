@@ -1,0 +1,70 @@
+## create a procedure to generate text file from clob
+
+create or replace procedure clob_txt (p_clob  in  clob,
+                                          p_dir  in  varchar2,
+                                          p_filename  in  varchar2)
+as
+  l_file    utl_file.file_type;
+  l_buffer  varchar2(32767); 
+  l_amount  binary_integer := 32767;
+  l_pos     integer := 1;
+begin
+  l_file := utl_file.fopen(p_dir, p_filename, 'w', 32767);
+
+  loop
+    dbms_lob.read (p_clob, l_amount, l_pos, l_buffer);
+    utl_file.put(l_file, l_buffer);
+    utl_file.fflush(l_file);
+    l_pos := l_pos + l_amount;
+  end loop;
+exception
+  when no_data_found then
+    -- expected end.
+    if utl_file.is_open(l_file) then
+      utl_file.fclose(l_file);
+    end if;
+  when others then
+    if utl_file.is_open(l_file) then
+      utl_file.fclose(l_file);
+    end if;
+    raise;
+end clob_txt;
+/
+
+## create a table to test
+create table MY_CLOB_TABLE
+	(ID  NUMBER  not null,
+	CLOB_COLUMN  CLOB);
+
+## create a directory
+CREATE OR REPLACE DIRECTORY CLOB_DATA_DIR as '/home/oracle/clob_dir';
+
+SQL> SELECT directory_name, directory_path FROM dba_directories order by 1;
+
+DIRECTORY_NAME	DIRECTORY_PATH
+-------------- -------------------------
+CLOB_DATA_DIR	/home/oracle/clob_dir
+
+## insert data into table
+SQL> INSERT INTO MY_CLOB_TABLE (id, clob_column) VALUES (1, TO_CLOB(BFILENAME('CLOB_DATA_DIR', 'CHECKPOINT.txt')));
+SQL> INSERT INTO MY_CLOB_TABLE (id, clob_column) VALUES (2, TO_CLOB(BFILENAME('CLOB_DATA_DIR', 'high_gc.txt')));
+SQL> INSERT INTO MY_CLOB_TABLE (id, clob_column) VALUES (3, TO_CLOB(BFILENAME('CLOB_DATA_DIR', 'identify_memory_growing.docx')));
+SQL> INSERT INTO MY_CLOB_TABLE (id, clob_column) VALUES (4, TO_CLOB(BFILENAME('CLOB_DATA_DIR', 'recover_from_backup.pdf')));
+SQL> commit;
+
+
+## extracting the text file 
+declare
+  l_clob  clob;
+begin
+  -- get lob locator
+  select CLOB_COLUMN
+  into   l_clob
+  from   MY_CLOB_TABLE
+  where  id = 2;
+
+  clob_txt(p_clob     => l_clob,
+               p_dir      => 'PDF_DIR',
+               p_filename => 'high_gc.txt');
+end;
+/
